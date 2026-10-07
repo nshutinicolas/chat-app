@@ -88,7 +88,12 @@ struct Message: MessageProtocol {
 	}
 	
 	func encode(to encoder: any Encoder) throws {
-		// Implement when needed
+		var container = encoder.container(keyedBy: CodingKeys.self)
+		try container.encode(id, forKey: .id)
+		try container.encode(content, forKey: .content)
+		try container.encode(sender, forKey: .sender)
+		try container.encode(date, forKey: .date)
+		try container.encode(isRead, forKey: .isRead)
 	}
 	func hash(into hasher: inout Hasher) {
 		hasher.combine(id)
@@ -97,16 +102,6 @@ struct Message: MessageProtocol {
 	static func == (lhs: Message, rhs: Message) -> Bool {
 		lhs.id == rhs.id
 	}
-	
-	// For database storage
-	var dbValues: [String: AnyHashable] {[
-		"id": id,
-		"content": content.dbValues,
-		"sender": sender.dbValues,
-		"date": date.iSOTimestamp,
-		"is_read": isRead,
-		"reply_to": replyTo?.id
-	]}
 }
 
 // MARK: - Mocks
@@ -115,7 +110,7 @@ extension Message {
 		Message(
 			id: UUID().uuidString,
 			content: .text("Hello"),
-			sender: User(id: "ninos", name: "Nicolas", avator: nil),
+			sender: .user2,
 			date: Date().removing(minutes: 20),
 			isRead: true,
 			status: .sent
@@ -123,7 +118,7 @@ extension Message {
 		Message(
 			id: UUID().uuidString,
 			content: .text("Hello"),
-			sender: User(id: "other", name: "Nshuti", avator: nil),
+			sender: .user1,
 			date: Date().removing(minutes: 19),
 			isRead: true,
 			status: .sent
@@ -131,7 +126,7 @@ extension Message {
 		Message(
 			id: UUID().uuidString,
 			content: .text("Hi"),
-			sender: User(id: "other", name: "Nshuti", avator: nil),
+			sender: .user1,
 			date: Date().removing(minutes: 18),
 			isRead: true,
 			status: .sent
@@ -139,7 +134,7 @@ extension Message {
 		Message(
 			id: UUID().uuidString,
 			content: .text("Are you fine?"),
-			sender: User(id: "ninos", name: "Nicolas", avator: nil),
+			sender: .user2,
 			date: Date().removing(minutes: 16),
 			isRead: true,
 			status: .sent
@@ -147,7 +142,7 @@ extension Message {
 		Message(
 			id: UUID().uuidString,
 			content: .text("Yes and I'm coding"),
-			sender: User(id: "other", name: "Nshuti", avator: nil),
+			sender: .user1,
 			date: Date().removing(minutes: 14),
 			isRead: true,
 			status: .sent
@@ -155,7 +150,7 @@ extension Message {
 		Message(
 			id: UUID().uuidString,
 			content: .text("Proof"),
-			sender: User(id: "ninos", name: "Nicolas", avator: nil),
+			sender: .user2,
 			date: Date().removing(minutes: 10),
 			isRead: true,
 			status: .sent
@@ -163,7 +158,7 @@ extension Message {
 		Message(
 			id: UUID().uuidString,
 			content: .docs([""]),
-			sender: User(id: "other", name: "Nshuti", avator: nil),
+			sender: .user1,
 			date: Date().removing(minutes: 3),
 			isRead: true,
 			status: .sent

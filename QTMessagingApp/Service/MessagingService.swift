@@ -8,20 +8,6 @@
 import Foundation
 import CryptoKit
 
-enum ServiceError: Error {
-	case invalidData
-}
-
-private struct ServiceAPIError: LocalizedError {
-	let message: String
-
-	var errorDescription: String? { message }
-}
-
-private struct ServerError: Decodable {
-	let reason: String
-}
-
 private struct CreateUserRequest: Encodable {
 	let username: String
 }
@@ -43,20 +29,13 @@ private struct CreateMessageRequest: Encodable {
 	let replyTo: UUID? = nil
 }
 
-private struct ServerUser: Decodable {
-	let id: UUID
-	let username: String
-
-	var user: User { User(id: id.uuidString, name: username, avator: nil) }
-}
-
 private struct ServerDocument: Decodable {
 	let url: String
 }
 
 private struct ServerMessage: Decodable {
 	let id: UUID
-	let sender: ServerUser
+	let sender: User
 	let type: String
 	let text: String?
 	let documents: [ServerDocument]
@@ -68,7 +47,7 @@ private struct ServerMessage: Decodable {
 		return Message(
 			id: id.uuidString,
 			content: content,
-			sender: sender.user,
+			sender: sender,
 			date: createdAt ?? .distantPast,
 			isRead: isRead,
 			status: .sent
@@ -78,11 +57,15 @@ private struct ServerMessage: Decodable {
 
 private struct ServerChat: Decodable {
 	let id: UUID
-	let participants: [ServerUser]
+	let participants: [User]
 	let latestMessage: ServerMessage?
 
 	var chat: Chat {
-		Chat(id: id.uuidString, latestMessage: latestMessage?.message, participants: participants.map(\.user))
+		Chat(
+			id: id.uuidString,
+			latestMessage: latestMessage?.message,
+			participants: participants
+		)
 	}
 }
 
@@ -110,15 +93,24 @@ class MessagingService {
 	private init() { }
 
 	// MARK: - Accounts
-
-	/// Creates an account in Vapor's `users` table and returns its server-issued ID.
-	func createUser(username: String) async throws -> User {
-		let response: UserResponse = try await request(
+	/// Registers the account with its PUBLIC keys (the private keys stay in the Keychain).
+	/// - Parameters:
+	///  - username: User selected user name
+	///  - identityKey: Identity key
+	///  - signingKey: Signing Key
+	/// - Returns User object
+	func createUser(username: String, identityKey: String, signingKey: String) async throws -> User {
+		struct Body: Encodable {
+			let username: String
+			let identityKey: String
+			let signingKey: String
+		}
+		let encoded = try JSON.encoder.encode(Body(username: username, identityKey: identityKey, signingKey: signingKey))
+		return try await request(
 			"users",
 			method: .post,
-			body: JSONEncoder().encode(CreateUserRequest(username: username))
+			body: encoded
 		)
-		return User(id: response.id.uuidString, name: response.username, avator: nil)
 	}
 
 	func createChat(creatorID: String, participantID: String) async throws -> Chat {
@@ -133,74 +125,17 @@ class MessagingService {
 		)
 		return response.chat
 	}
-
-	// MARK: - HTTP
-
-	private func request<Response: Decodable>(
-		_ path: String,
-		method: HTTPMethod = .get,
-		queryItems: [URLQueryItem] = [],
-		body: Data? = nil
-	) async throws -> Response {
-		guard var components = URLComponents(
-			url: AppConfig.baseURL.appendingPathComponent(path),
-			resolvingAgainstBaseURL: false
-		) else {
-			throw ServiceAPIError(message: "The server endpoint is invalid.")
-		}
-		components.queryItems = queryItems.isEmpty ? nil : queryItems
-		guard let url = components.url else {
-			throw ServiceAPIError(message: "The server endpoint is invalid.")
-		}
-		var request = URLRequest(url: url)
-		request.httpMethod = method.rawValue
-		request.timeoutInterval = 15
-		if let body {
-			request.httpBody = body
-			request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-		}
-
-		let data: Data
-		let response: URLResponse
-		do {
-			(data, response) = try await URLSession.shared.data(for: request)
-		} catch {
-			throw ServiceAPIError(message: "Can’t reach the server. Check that it is running and the address is correct. (\(error.localizedDescription))")
-		}
-
-		guard let httpResponse = response as? HTTPURLResponse else {
-			throw ServiceAPIError(message: "The server returned an invalid response.")
-		}
-		guard (200..<300).contains(httpResponse.statusCode) else {
-			let reason = try? JSONDecoder().decode(ServerError.self, from: data).reason
-			throw ServiceAPIError(message: reason ?? "Server error (\(httpResponse.statusCode)).")
-		}
-
-		do {
-			return try makeDecoder().decode(Response.self, from: data)
-		} catch {
-			throw ServiceAPIError(message: "Could not read the server response. (\(error.localizedDescription))")
-		}
-	}
-
-	private enum HTTPMethod: String {
-		case get = "GET"
-		case post = "POST"
-	}
-
-	private func makeDecoder() -> JSONDecoder {
-		let decoder = JSONDecoder()
-		decoder.dateDecodingStrategy = .iso8601
-		return decoder
+	
+	func user(id: UUID) async throws -> User {
+		try await request("users/\(id.uuidString)")
 	}
 }
 
 // Chat
 extension MessagingService: ChatListServiceProtocol {
-	func loadChats(for userID: String) -> AsyncStream<ChatListUpdate> {
+	func loadChats(for userID: UUID) -> AsyncStream<ChatListUpdate> {
 		AsyncStream { continuation in
-			guard let userID = UUID(uuidString: userID),
-				  let url = AppConfig.socketURL(path: "chats/messages", userID: userID)
+			guard let url = AppConfig.socketURL(path: "chats/messages", userID: userID)
 			else {
 				continuation.yield(.failure("Your saved user ID is invalid."))
 				continuation.finish()
@@ -312,6 +247,17 @@ extension MessagingService: ChatDetailsServiceProtocol {
 		}
 	}
 	
+	func sendMessage(as userID: UUID, chatID: UUID, _ message: NewMessage) async throws -> any MessageProtocol {
+		let encodedMessage = try JSON.encoder.encode(message)
+		let response: ServerMessage = try await request(
+			"chats/messages/\(chatID.uuidString)",
+			method: .post,
+			queryItems: [URLQueryItem(name: "user_id", value: userID.uuidString)],
+			body: encodedMessage
+		)
+		return response.message
+	}
+	
 	func sendMessage(text: String, chatID: String, senderID: String) async throws -> any MessageProtocol {
 		try await sendTextMessage(text, chatID: chatID, senderID: senderID)
 	}
@@ -320,6 +266,7 @@ extension MessagingService: ChatDetailsServiceProtocol {
 		guard let chatID = UUID(uuidString: chatID), let senderID = UUID(uuidString: senderID) else {
 			throw ServiceAPIError(message: "This conversation is no longer valid.")
 		}
+		
 		let response: ServerMessage = try await request(
 			"chats/messages/\(chatID.uuidString)",
 			method: .post,
@@ -356,5 +303,66 @@ extension MessagingService: ChatDetailsServiceProtocol {
 		default:
 			return nil
 		}
+	}
+}
+
+// MARK: HTTP
+extension MessagingService {
+	private func request<Response: Decodable>(
+		_ path: String,
+		method: HTTPMethod = .get,
+		queryItems: [URLQueryItem] = [],
+		body: Data? = nil
+	) async throws -> Response {
+		guard var components = URLComponents(
+			url: AppConfig.baseURL.appendingPathComponent(path),
+			resolvingAgainstBaseURL: false
+		) else {
+			throw ServiceAPIError(message: "The server endpoint is invalid.")
+		}
+		components.queryItems = queryItems.isEmpty ? nil : queryItems
+		guard let url = components.url else {
+			throw ServiceAPIError(message: "The server endpoint is invalid.")
+		}
+		var request = URLRequest(url: url)
+		request.httpMethod = method.rawValue
+		request.timeoutInterval = 15
+		if let body {
+			request.httpBody = body
+			request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+		}
+		
+		let data: Data
+		let response: URLResponse
+		do {
+			(data, response) = try await URLSession.shared.data(for: request)
+		} catch {
+			throw ServiceAPIError(message: "Can’t reach the server. Check that it is running and the address is correct. (\(error.localizedDescription))")
+		}
+		
+		guard let httpResponse = response as? HTTPURLResponse else {
+			throw ServiceAPIError(message: "The server returned an invalid response.")
+		}
+		guard (200..<300).contains(httpResponse.statusCode) else {
+			let reason = try? JSONDecoder().decode(ServerError.self, from: data).reason
+			throw ServiceAPIError(message: reason ?? "Server error (\(httpResponse.statusCode)).")
+		}
+		
+		do {
+			return try makeDecoder().decode(Response.self, from: data)
+		} catch {
+			throw ServiceAPIError(message: "Could not read the server response. (\(error.localizedDescription))")
+		}
+	}
+	
+	private enum HTTPMethod: String {
+		case get = "GET"
+		case post = "POST"
+	}
+	
+	private func makeDecoder() -> JSONDecoder {
+		let decoder = JSONDecoder()
+		decoder.dateDecodingStrategy = .iso8601
+		return decoder
 	}
 }

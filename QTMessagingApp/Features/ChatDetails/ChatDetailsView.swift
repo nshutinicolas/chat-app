@@ -15,10 +15,10 @@ struct ChatDetailsView: View {
 	private let chat: any ChatProtocol
 	@FocusState private var textfieldFocused
 	
-	init(currentUser: User, chat: any ChatProtocol) {
+	init(currentUser: User, chat: any ChatProtocol, identity: Identity) {
 		self.currentUser = currentUser
 		self.chat = chat
-		self._viewModel = State(wrappedValue: ChatDetailsViewModel(chat: chat, currentUser: currentUser))
+		self._viewModel = State(wrappedValue: ChatDetailsViewModel(chat: chat, currentUser: currentUser, identity: identity))
 	}
 	
     var body: some View {
@@ -95,7 +95,7 @@ struct ChatDetailsView: View {
 			let converted = await viewModel.selectedImagesConversion()
 			viewModel.selectedImagesState = .loaded(converted)
 		}
-		.navigationTitle(chat.otherUser(not: currentUser)?.name ?? "")
+		.navigationTitle(chat.otherUser(not: currentUser)?.username ?? "")
 		.navigationBarTitleDisplayMode(.inline)
     }
 	
@@ -359,17 +359,19 @@ struct MessageRow: View {
 		}
 	}
 }
-
+#if DEBUG
 #Preview("Message Row") {
 	MessageRow(
-		currentUser: User(id: "me", name: "Nicolas", avator: nil),
+		currentUser: .user1,
 		message: Message.mocks.first!
 	)
 }
 
 #Preview("Chat") {
 	ChatDetailsView(
-		currentUser: User(id: "me", name: "Nicolas", avator: nil),
-		chat: Chat.mocks.first!
+		currentUser: .user1,
+		chat: Chat.mocks.first!,
+		identity: .generate()
 	)
 }
+#endif

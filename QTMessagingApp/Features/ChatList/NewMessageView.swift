@@ -2,6 +2,8 @@
 //  NewMessageView.swift
 //  QTMessagingApp
 //
+//  Created by Musoni nshuti Nicolas on 05/10/2026.
+//
 
 import SwiftUI
 
@@ -17,7 +19,7 @@ struct NewMessageView: View {
 		NavigationStack {
 			Form {
 				Section {
-					Text(currentUser.id)
+					Text(currentUser.id.uuidString)
 						.font(.footnote.monospaced())
 						.textSelection(.enabled)
 				} header: {
@@ -50,7 +52,7 @@ struct NewMessageView: View {
 				ToolbarItem(placement: .confirmationAction) {
 					Button("Create") {
 						Task {
-							if let chat = await viewModel.createChat(for: currentUser.id) {
+							if let chat = await viewModel.createChat(for: currentUser.id.uuidString) {
 								dismiss()
 								onCreated(chat)
 							}
@@ -67,6 +69,7 @@ extension NewMessageView {
 	@MainActor
 	@Observable
 	final class ViewModel {
+		private let service = MessagingService.shared
 		var recipientID = ""
 		private(set) var isCreating = false
 		private(set) var errorMessage: String?
@@ -80,7 +83,7 @@ extension NewMessageView {
 			errorMessage = nil
 			defer { isCreating = false }
 			do {
-				return try await MessagingService.shared.createChat(
+				return try await service.createChat(
 					creatorID: creatorID,
 					participantID: recipientID.trimmingCharacters(in: .whitespacesAndNewlines)
 				)

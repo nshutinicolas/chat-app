@@ -19,8 +19,8 @@ struct ContentView: View {
 			case .loading:
 				ProgressView("App loading...")
 			case .loaded:
-				if let userInfo = initialState.userInfo {
-					ChatListView(currentUser: userInfo)
+				if let userInfo = initialState.user, let identity = initialState.identity {
+					ChatListView(currentUser: userInfo, identity: identity)
 				} else {
 					UserNameView()
 				}

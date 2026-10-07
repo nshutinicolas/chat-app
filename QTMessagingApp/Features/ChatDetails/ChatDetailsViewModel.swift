@@ -24,6 +24,13 @@ protocol ChatDetailsServiceProtocol {
 	///  - chatID: chat id being replied to
 	///  - senderID: current user id
 	func sendTextMessage(_ text: String, chatID: String, senderID: String) async throws -> any MessageProtocol
+	/// Sending Message
+	/// - Parameters:
+	///  - userId: current user id
+	///  - chatID: chat id being replied to
+	///  - message: The new `NewMessage` formatted message to send
+	/// - Returns MessageProtocol
+	func sendMessage(as userID: UUID, chatID: UUID, _ message: NewMessage) async throws -> any MessageProtocol
 	/// Uploading images, file documents sent in the message before they are saved to the DB
 	/// - Parameter data: Data representation of the files being uploaded
 	/// - Returns string represantaion of the image location on the server
@@ -34,6 +41,7 @@ protocol ChatDetailsServiceProtocol {
 class ChatDetailsViewModel {
 	private let service: ChatDetailsServiceProtocol
 	private let chat: any ChatProtocol
+	private let identity: Identity
 	
 	var loadingState: ViewLoadingState = .loading
 	var messages: [any MessageProtocol] = []
@@ -50,10 +58,12 @@ class ChatDetailsViewModel {
 	init(
 		chat: any ChatProtocol,
 		currentUser: User,
+		identity: Identity,
 		service: ChatDetailsServiceProtocol = MessagingService.shared
 	) {
 		self.service = service
 		self.chat = chat
+		self.identity = identity
 		self.currentUser = currentUser
 		fetchChatMessages(chatId: chat.id)
 	}
@@ -69,7 +79,7 @@ class ChatDetailsViewModel {
 		tasks[.fetchChatMessages] = Task { @MainActor [weak self] in
 			guard let self else { return }
 			self.loadingState = .loading
-			for await chat in self.service.loadChatMessages(forChat: chatId, userID: currentUser.id) {
+			for await chat in self.service.loadChatMessages(forChat: chatId, userID: currentUser.id.uuidString) {
 				upsertMessages(with: chat)
 			}
 		}
@@ -105,7 +115,7 @@ class ChatDetailsViewModel {
 			}
 			// Sending text message
 			if textFieldText.trimmingCharacters(in: CharacterSet(charactersIn: " ")).isEmpty == false {
-				/**TODO: Uncomment when supporting multiple message types
+				guard let chatId = UUID(uuidString: chat.id) else { return }
 				let message = Message(
 					id: UUID().uuidString,
 					content: .text(textFieldText),
@@ -115,9 +125,16 @@ class ChatDetailsViewModel {
 					status: .sending,
 					replyTo: self.replyTo
 				)
-				 */
 				do {
-					let message = try await self.service.sendTextMessage(textFieldText, chatID: chat.id, senderID: currentUser.id)
+					let encrypted = try CryptoService.encrypt(
+						message,
+						chatID: chatId,
+						replyTo: nil,
+						sender: currentUser,
+						recipients: chat.participants,
+						identity: identity
+					)
+					let message = try await self.service.sendMessage(as: currentUser.id, chatID: chatId, encrypted)
 					upsertMessages(with: .message(message))
 					// Create Message and append it to the queue
 					// It will work as a placeholder until it is replaced by the new message

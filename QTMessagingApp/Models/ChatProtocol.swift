@@ -16,7 +16,7 @@ protocol ChatProtocol: Codable, Hashable {
 
 extension ChatProtocol {
 	func otherUser(not currentUser: User) -> User? {
-		participants.first { $0.id != currentUser.id && $0.name != currentUser.name }
+		participants.first { $0.id != currentUser.id && $0.username != currentUser.username }
 	}
 }
 
@@ -63,26 +63,17 @@ extension Chat {
 		Chat(
 			id: UUID().uuidString,
 			latestMessage: Message.mocks.first!,
-			participants: [
-				User(id: "ninos", name: "Nicolas", avator: nil),
-				User(id: "siriro", name: "Siriro", avator: nil)
-			]
+			participants: [.user1, .user2]
 		),
 		Chat(
 			id: UUID().uuidString,
 			latestMessage: Message.mocks[1],
-			participants: [
-				User(id: "ninos", name: "Nicolas", avator: nil),
-				User(id: "eriya", name: "Eriya M", avator: nil)
-			]
+			participants: [.user3, .user4]
 		),
 		Chat(
 			id: UUID().uuidString,
 			latestMessage: Message.mocks.last!,
-			participants: [
-				User(id: "ninos", name: "Nicolas", avator: nil),
-				User(id: "kajuga", name: "Kajuga Protais", avator: nil)
-			]
+			participants: [.user3, .user1]
 		)
 	]
 }

@@ -6,15 +6,18 @@
 //
 
 import SwiftUI
+import CryptoKit
 
 struct ChatListView: View {
 	@Environment(Coordinator.self) private var coordinator
 	@State private var viewModel = ChatListViewModel()
 	@State private var showNewUserSelection = false
 	let currentUser: User
+	let identity: Identity
 	
-	init(currentUser: User) {
+	init(currentUser: User, identity: Identity) {
 		self.currentUser = currentUser
+		self.identity = identity
 	}
 	
 	var body: some View {
@@ -45,7 +48,7 @@ struct ChatListView: View {
 											.fill(Color.gray)
 											.frame(width: 50, height: 50)
 										VStack(alignment: .leading) {
-											Text(user.name)
+											Text(user.username)
 												.fontWeight(.semibold)
 											chatRow(for: chat)
 												.font(.caption)
@@ -95,10 +98,10 @@ struct ChatListView: View {
 		}
 		.navigationTitle("Messages")
 		.navigationDestination(for: Chat.self) { chat in
-			ChatDetailsView(currentUser: currentUser, chat: chat)
+			ChatDetailsView(currentUser: currentUser, chat: chat, identity: identity)
 		}
 		.task(id: currentUser.id) {
-			await viewModel.run(for: currentUser.id)
+			await viewModel.loadChats(for: currentUser.id)
 		}
     }
 	
@@ -116,5 +119,8 @@ struct ChatListView: View {
 }
 
 #Preview {
-	ChatListView(currentUser: User(id: "me", name: "Nicolas", avator: nil))
+	ChatListView(
+		currentUser: .user1,
+		identity: Identity(agreementKey: .init(), signingKey: .init())
+	)
 }

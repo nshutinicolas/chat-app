@@ -8,7 +8,7 @@
 import SwiftUI
 
 protocol ChatListServiceProtocol {
-	func loadChats(for userID: String) -> AsyncStream<ChatListUpdate>
+	func loadChats(for userID: UUID) -> AsyncStream<ChatListUpdate>
 }
 
 @MainActor
@@ -23,7 +23,7 @@ class ChatListViewModel {
 		self.service = service
 	}
 	
-	func run(for userID: String) async {
+	func loadChats(for userID: UUID) async {
 		for await update in service.loadChats(for: userID) {
 			switch update {
 			case .connected:
