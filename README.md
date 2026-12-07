@@ -28,16 +28,12 @@ The minimum deployable version is iOS 17.6 and that means you need **Xcode 15+**
 
 | **Enter user name** | **Previous chat** |
 | --- | --- |
-| <img width="250" alt="Simulator Screenshot - iPhone 17 Pro - 2026-09-25 at 09 06 54" src="https://github.com/user-attachments/assets/0a279ea6-b482-4a54-97e5-017dbe7df5cf" /> | <img width="250" alt="Simulator Screenshot - iPhone 17 Pro - 2026-09-25 at 09 26 39" src="https://github.com/user-attachments/assets/12facf0b-9f4c-4359-8e17-c16d7ebaed66" /> |
+| <img width="250" alt="Simulator Screenshot - iPhone 17 Pro - 2026-09-25 at 09 06 54" src="https://github.com/user-attachments/assets/cc31c6eb-ed35-4e29-9ae8-68aca7ed9d7d" /> | <img width="250" alt="Simulator Screenshot - iPhone 17 Pro - 2026-09-25 at 09 26 39" src="https://github.com/user-attachments/assets/e3968863-8474-4154-a68d-303b05c4a8a4" /> |
 
 | **Start new chat** | **Chat messages** |
 | --- | --- |
-| <img width="250" alt="Simulator Screenshot - iPhone 17 Pro - 2026-09-25 at 09 37 35" src="https://github.com/user-attachments/assets/9c09d168-9e0e-4629-827e-5bc6639aa1c9" /> | <img width="250" alt="Simulator Screenshot - iPhone 17 Pro - 2026-09-25 at 09 26 44" src="https://github.com/user-attachments/assets/e1561ce8-d766-44f1-9340-b82df57d3255" /> |
-
-| **Adding media** |
-| --- |
-| <img width="250" alt="Simulator Screenshot - iPhone 17 Pro - 2026-09-25 at 09 26 52" src="https://github.com/user-attachments/assets/09609e9f-99ae-4b4f-80d1-dace65d067a5" /> |
+| <img width="250" alt="Simulator Screenshot - iPhone 17 Pro - 2026-09-25 at 09 37 35" src="https://github.com/user-attachments/assets/9c09d168-9e0e-4629-827e-5bc6639aa1c9" /> | <img width="250" alt="Simulator Screenshot - iPhone 17 Pro - 2026-09-25 at 09 26 44" src="https://github.com/user-attachments/assets/24c6b9d0-2324-475e-9bc4-c98c841a12c2" /> |
 
 ### Presentation
 
-<video src="https://github.com/user-attachments/assets/ca5ee320-9fb5-4d87-8612-341758b2f50e" />
+<video src="https://github.com/user-attachments/assets/3ef06369-3e71-4587-b635-d72243648eac" />
