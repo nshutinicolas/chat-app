@@ -9,7 +9,7 @@ import SwiftUI
 
 struct UserNameView: View {
 	@Environment(InitialAppState.self) private var initialAppState
-	@AppStorage(AppConfig.serverURLKey) private var serverURL = AppConfig.defaultServerURL
+	@LocalProperties<String>(.serverURL) private var serverURL
 	@State private var viewModel = ViewModel()
 	
 	init() { }
@@ -17,8 +17,16 @@ struct UserNameView: View {
     var body: some View {
 		@Bindable var viewModel = viewModel
 		VStack(spacing: 12) {
+			Image(systemName: "lock.shield.fill")
+				.font(.system(size: 56))
+				.foregroundStyle(Color.accentColor.gradient)
+				.padding(.top)
 			Text("Welcome to Chat")
-				.font(.largeTitle)
+				.font(.largeTitle.bold())
+			Text("Private by design: your keys are created on this phone and never leave it.")
+				.font(.subheadline)
+				.foregroundStyle(.secondary)
+				.multilineTextAlignment(.center)
 				.padding(.bottom)
 			VStack(alignment: .leading) {
 				Text("To get started, let us know who you are")
@@ -27,6 +35,10 @@ struct UserNameView: View {
 			.frame(maxWidth: .infinity, alignment: .leading)
 			.fixedSize(horizontal: false, vertical: true)
 			TextField("Enter your name", text: $viewModel.username)
+				.textContentType(.username)
+				.textInputAutocapitalization(.never)
+				.autocorrectionDisabled()
+				.submitLabel(.go)
 				.font(.body)
 				.padding(.vertical, 12)
 				.padding(.horizontal, 8)
@@ -40,7 +52,7 @@ struct UserNameView: View {
 				Text("Server endpoint")
 					.font(.caption)
 					.foregroundStyle(.secondary)
-				TextField("http://localhost:8080", text: $serverURL)
+				TextField("http://127.0.0.1:8080", text: $viewModel.serverURLString)
 					.textInputAutocapitalization(.never)
 					.autocorrectionDisabled()
 					.keyboardType(.URL)
@@ -60,9 +72,8 @@ struct UserNameView: View {
 			}
 			Button("Confirm") {
 				Task {
-					if let user = await viewModel.createUser(serverURL: serverURL) {
-						initialAppState.updateUserInfo(with: user)
-					}
+					guard viewModel.infoValid() else { return }
+					await viewModel.signUp(using: initialAppState)
 				}
 			}
 			.buttonStyle(.plain)
@@ -77,6 +88,10 @@ struct UserNameView: View {
 			}
 		}
 		.padding()
+		.onChange(of: viewModel.serverURLString) { oldValue, newValue in
+			guard oldValue != newValue else { return }
+			serverURL = newValue
+		}
     }
 }
 
@@ -86,33 +101,37 @@ extension UserNameView {
 	final class ViewModel {
 		private let service = MessagingService.shared
 		var username = ""
+		var serverURLString = UserDefaults.standard.string(forKey: AppConfig.serverURLKey) ?? AppConfig.defaultServerURL
 		private(set) var isCreatingUser = false
-		private(set) var errorMessage: String?
+		var errorMessage: String?
 		
 		var canCreateUser: Bool {
 			(3...32).contains(username.trimmingCharacters(in: .whitespacesAndNewlines).count) && !isCreatingUser
 		}
 		
-		/// Validates input and delegates account creation to the shared service.
-		func createUser(serverURL: String) async -> User? {
+		/// Validate data passed from the form
+		func infoValid() -> Bool {
 			let username = username.trimmingCharacters(in: .whitespacesAndNewlines)
 			guard (3...32).contains(username.count) else {
 				errorMessage = "Your name must be between 3 and 32 characters."
-				return nil
+				return false
 			}
-			guard let endpoint = URL(string: serverURL), endpoint.scheme == "http" || endpoint.scheme == "https" else {
+			guard let endpoint = URL(string: serverURLString), endpoint.scheme == "http" || endpoint.scheme == "https" else {
 				errorMessage = "Enter a valid http:// or https:// server endpoint."
-				return nil
+				return false
 			}
 			
 			isCreatingUser = true
 			errorMessage = nil
+			return true
+		}
+		
+		func signUp(using appState: InitialAppState) async {
 			defer { isCreatingUser = false }
 			do {
-				return try await service.createUser(username: username)
+				try await appState.signUp(username: username.trimmingCharacters(in: .whitespacesAndNewlines))
 			} catch {
 				errorMessage = error.localizedDescription
-				return nil
 			}
 		}
 	}

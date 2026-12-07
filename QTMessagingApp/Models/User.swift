@@ -8,23 +8,43 @@
 import Foundation
 
 struct User: Codable, Hashable {
-	let id: String
-	let name: String
-	let avator: String?
-	
-	var dbValues: [String: AnyHashable] {[
-		"id": id,
-		"name": name,
-		"avator": avator
-	].compactMapValues { $0 }}
+	let id: UUID
+	let username: String
+	/// X25519 public key (base64 raw 32 bytes)
+	let identityKey: String
+	/// Ed25519 public key (base64 raw 32 bytes)
+	let signingKey: String
+	let createdAt: Date?
 }
 
 // MARK: - Mocks
 extension User {
-	static var mocks: [User] = [
-		User(id: "eric_1", name: "Eric Baller", avator: "https://xsgames.co/randomusers/assets/avatars/male/63.jpg"),
-		User(id: "mandem", name: "Mazimpaka", avator: nil),
-		User(id: "laptop", name: "Laptop Guy", avator: "https://xsgames.co/randomusers/assets/avatars/male/11.jpg"),
-		User(id: "pneu", name: "Ma Tires", avator: nil)
-	]
+	static let user1 = User(
+		id: UUID(),
+		username: "Mock user",
+		identityKey: "Some identity key",
+		signingKey: "Signing key",
+		createdAt: .now
+	)
+	static let user2 = User(
+		id: UUID(),
+		username: "Mock user 2",
+		identityKey: "Some other identity key",
+		signingKey: "Signing key 2",
+		createdAt: .now
+	)
+	static let user3 = User(
+		id: UUID(),
+		username: "Mock user 3",
+		identityKey: "Some other identity key 3",
+		signingKey: "Signing key 3",
+		createdAt: .now
+	)
+	static let user4 = User(
+		id: UUID(),
+		username: "Mock user 4",
+		identityKey: "Some other identity key 4",
+		signingKey: "Signing key 4",
+		createdAt: .now
+	)
 }

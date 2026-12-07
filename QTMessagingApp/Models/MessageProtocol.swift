@@ -20,19 +20,15 @@ protocol MessageProtocol: Codable, Hashable, Equatable {
 enum MessageContent: Codable, Hashable {
 	case text(String)
 	case docs([String])
+	/// The message could not be decrypted or its signature failed verification.
+	case undecryptable(String)
 	
-	var dbValues: [String: AnyHashable] {
+	/// One-line summary used in the chat list.
+	var preview: String {
 		switch self {
-		case .text(let string):
-			return [
-				"content": string,
-				"type": "TEXT"
-			]
-		case .docs(let docs):
-			return [
-				"content": docs,
-				"type": "DOCS"
-			]
+		case .text(let text): text
+		case .docs(let docs): docs.count == 1 ? "📷 Photo" : "📷 \(docs.count) photos"
+		case .undecryptable: "🔒 Can't decrypt this message"
 		}
 	}
 }
@@ -88,25 +84,26 @@ struct Message: MessageProtocol {
 	}
 	
 	func encode(to encoder: any Encoder) throws {
-		// Implement when needed
+		var container = encoder.container(keyedBy: CodingKeys.self)
+		try container.encode(id, forKey: .id)
+		try container.encode(content, forKey: .content)
+		try container.encode(sender, forKey: .sender)
+		try container.encode(date, forKey: .date)
+		try container.encode(isRead, forKey: .isRead)
 	}
 	func hash(into hasher: inout Hasher) {
 		hasher.combine(id)
 	}
 	
+	/// Compares everything the UI renders: SwiftUI uses this to decide whether a row
+	/// needs redrawing, so comparing only `id` would hide status/read changes.
 	static func == (lhs: Message, rhs: Message) -> Bool {
-		lhs.id == rhs.id
+		lhs.id == rhs.id &&
+		lhs.content == rhs.content &&
+		lhs.status == rhs.status &&
+		lhs.isRead == rhs.isRead &&
+		lhs.date == rhs.date
 	}
-	
-	// For database storage
-	var dbValues: [String: AnyHashable] {[
-		"id": id,
-		"content": content.dbValues,
-		"sender": sender.dbValues,
-		"date": date.iSOTimestamp,
-		"is_read": isRead,
-		"reply_to": replyTo?.id
-	]}
 }
 
 // MARK: - Mocks
@@ -115,7 +112,7 @@ extension Message {
 		Message(
 			id: UUID().uuidString,
 			content: .text("Hello"),
-			sender: User(id: "ninos", name: "Nicolas", avator: nil),
+			sender: .user2,
 			date: Date().removing(minutes: 20),
 			isRead: true,
 			status: .sent
@@ -123,7 +120,7 @@ extension Message {
 		Message(
 			id: UUID().uuidString,
 			content: .text("Hello"),
-			sender: User(id: "other", name: "Nshuti", avator: nil),
+			sender: .user1,
 			date: Date().removing(minutes: 19),
 			isRead: true,
 			status: .sent
@@ -131,7 +128,7 @@ extension Message {
 		Message(
 			id: UUID().uuidString,
 			content: .text("Hi"),
-			sender: User(id: "other", name: "Nshuti", avator: nil),
+			sender: .user1,
 			date: Date().removing(minutes: 18),
 			isRead: true,
 			status: .sent
@@ -139,7 +136,7 @@ extension Message {
 		Message(
 			id: UUID().uuidString,
 			content: .text("Are you fine?"),
-			sender: User(id: "ninos", name: "Nicolas", avator: nil),
+			sender: .user2,
 			date: Date().removing(minutes: 16),
 			isRead: true,
 			status: .sent
@@ -147,7 +144,7 @@ extension Message {
 		Message(
 			id: UUID().uuidString,
 			content: .text("Yes and I'm coding"),
-			sender: User(id: "other", name: "Nshuti", avator: nil),
+			sender: .user1,
 			date: Date().removing(minutes: 14),
 			isRead: true,
 			status: .sent
@@ -155,7 +152,7 @@ extension Message {
 		Message(
 			id: UUID().uuidString,
 			content: .text("Proof"),
-			sender: User(id: "ninos", name: "Nicolas", avator: nil),
+			sender: .user2,
 			date: Date().removing(minutes: 10),
 			isRead: true,
 			status: .sent
@@ -163,7 +160,7 @@ extension Message {
 		Message(
 			id: UUID().uuidString,
 			content: .docs([""]),
-			sender: User(id: "other", name: "Nshuti", avator: nil),
+			sender: .user1,
 			date: Date().removing(minutes: 3),
 			isRead: true,
 			status: .sent

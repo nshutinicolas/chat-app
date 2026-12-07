@@ -19,16 +19,23 @@ struct ContentView: View {
 			case .loading:
 				ProgressView("App loading...")
 			case .loaded:
-				if let userInfo = initialState.userInfo {
-					ChatListView(currentUser: userInfo)
+				if let userInfo = initialState.user, let identity = initialState.identity {
+					ChatListView(currentUser: userInfo, identity: identity)
 				} else {
 					UserNameView()
 				}
 			}
+		}
+		.animation(.default, value: initialState.user)
+		.task(id: initialState.user?.id) {
+			// Signs out if the server no longer knows this account (e.g. its database was reset).
+			await initialState.validate()
 		}
     }
 }
 
 #Preview {
     ContentView()
+		.environment(InitialAppState())
+		.environment(Coordinator())
 }

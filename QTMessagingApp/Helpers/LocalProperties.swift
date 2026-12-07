@@ -6,9 +6,10 @@
 //
 
 import Foundation
+import SwiftUI
 
 @propertyWrapper
-struct LocalProperties<Value> {
+struct LocalProperties<Value>: DynamicProperty {
 	private let userDefault = UserDefaults.standard
 	let key: Key
 	
@@ -23,7 +24,23 @@ struct LocalProperties<Value> {
 			setValue(newValue, for: key)
 		}
 	}
+	
+	var projectedValue: Binding<Value?> {
+		return .init(
+			get: { self.wrappedValue },
+			set: { self.wrappedValue = $0 }
+		)
+	}
 }
+
+/**
+ @frozen @propertyWrapper public struct AppStorage<Value> : DynamicProperty {
+ 
+ public var wrappedValue: Value { get nonmutating set }
+ 
+ public var projectedValue: Binding<Value> { get }
+ }
+ */
 
 private extension LocalProperties {
 	func getValue<T>(for key: Key) -> T? {
@@ -39,5 +56,7 @@ extension LocalProperties {
 	enum Key: String {
 		case userName
 		case userId
+		case storageKey
+		case serverURL
 	}
 }
