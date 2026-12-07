@@ -8,65 +8,9 @@
 import Foundation
 import CryptoKit
 
-private struct CreateUserRequest: Encodable {
-	let username: String
-}
-
-private struct UserResponse: Decodable {
-	let id: UUID
-	let username: String
-}
-
 private struct CreateChatRequest: Encodable {
 	let participantIDs: [UUID]
 	let title: String?
-}
-
-private struct CreateMessageRequest: Encodable {
-	let type: String
-	let text: String
-	let documents: [String]? = nil
-	let replyTo: UUID? = nil
-}
-
-private struct ServerDocument: Decodable {
-	let url: String
-}
-
-private struct ServerMessage: Decodable {
-	let id: UUID
-	let sender: User
-	let type: String
-	let text: String?
-	let documents: [ServerDocument]
-	let isRead: Bool
-	let createdAt: Date?
-
-	var message: Message {
-		let content: MessageContent = type == "document" ? .docs(documents.map(\.url)) : .text(text ?? "")
-		return Message(
-			id: id.uuidString,
-			content: content,
-			sender: sender,
-			date: createdAt ?? .distantPast,
-			isRead: isRead,
-			status: .sent
-		)
-	}
-}
-
-private struct ServerChat: Decodable {
-	let id: UUID
-	let participants: [User]
-	let latestMessage: ServerMessage?
-
-	var chat: Chat {
-		Chat(
-			id: id.uuidString,
-			latestMessage: latestMessage?.message,
-			participants: participants
-		)
-	}
 }
 
 private struct SocketType: Decodable { let type: String }
@@ -75,15 +19,17 @@ private struct SocketEnvelope<Payload: Decodable>: Decodable { let data: Payload
 enum ChatListUpdate {
 	case connected
 	case disconnected
-	case chats([Chat])
+	/// Encrypted chats as the server sent them; decrypt previews with `CryptoService.open`.
+	case chats([ChatDTO])
 	case failure(String)
 }
 
 enum ChatMessageUpdate {
 	case connected
 	case disconnected
-	case messages([any MessageProtocol])
-	case message(any MessageProtocol)
+	/// Encrypted messages; decrypt them with `CryptoService.open`.
+	case messages([MessageDTO])
+	case message(MessageDTO)
 	case failure(String)
 }
 
@@ -113,17 +59,19 @@ class MessagingService {
 		)
 	}
 
-	func createChat(creatorID: String, participantID: String) async throws -> Chat {
+	func createChat(creatorID: String, participantID: String) async throws -> ChatDTO {
 		guard let creatorID = UUID(uuidString: creatorID), let participantID = UUID(uuidString: participantID) else {
 			throw ServiceAPIError(message: "Enter a valid user ID.")
 		}
-		let response: ServerChat = try await request(
+		guard creatorID != participantID else {
+			throw ServiceAPIError(message: "That's your own ID. Paste the other person's ID instead.")
+		}
+		return try await request(
 			"chats",
 			method: .post,
 			queryItems: [URLQueryItem(name: "user_id", value: creatorID.uuidString)],
 			body: JSONEncoder().encode(CreateChatRequest(participantIDs: [participantID], title: nil))
 		)
-		return response.chat
 	}
 	
 	func user(id: UUID) async throws -> User {
@@ -186,8 +134,8 @@ extension MessagingService: ChatListServiceProtocol {
 		guard let type = try? makeDecoder().decode(SocketType.self, from: data).type else { return nil }
 		switch type {
 		case "chats":
-			guard let response = try? makeDecoder().decode(SocketEnvelope<[ServerChat]>.self, from: data) else { return nil }
-			return .chats(response.data.map(\.chat))
+			guard let response = try? makeDecoder().decode(SocketEnvelope<[ChatDTO]>.self, from: data) else { return nil }
+			return .chats(response.data)
 		case "error":
 			guard let response = try? makeDecoder().decode(SocketEnvelope<String>.self, from: data) else { return nil }
 			return .failure(response.data)
@@ -198,11 +146,6 @@ extension MessagingService: ChatListServiceProtocol {
 }
 
 extension MessagingService: ChatDetailsServiceProtocol {
-	
-	func sendMessage(_ message: any MessageProtocol) async throws {
-		// Encrypt the data before sending
-		
-	}
 	
 	func loadChatMessages(forChat chatID: String, userID: String) -> AsyncStream<ChatMessageUpdate> {
 		AsyncStream { continuation in
@@ -247,39 +190,13 @@ extension MessagingService: ChatDetailsServiceProtocol {
 		}
 	}
 	
-	func sendMessage(as userID: UUID, chatID: UUID, _ message: NewMessage) async throws -> any MessageProtocol {
-		let encodedMessage = try JSON.encoder.encode(message)
-		let response: ServerMessage = try await request(
+	func sendMessage(as userID: UUID, chatID: UUID, _ message: NewMessage) async throws -> MessageDTO {
+		try await request(
 			"chats/messages/\(chatID.uuidString)",
 			method: .post,
 			queryItems: [URLQueryItem(name: "user_id", value: userID.uuidString)],
-			body: encodedMessage
+			body: try JSON.encoder.encode(message)
 		)
-		return response.message
-	}
-	
-	func sendMessage(text: String, chatID: String, senderID: String) async throws -> any MessageProtocol {
-		try await sendTextMessage(text, chatID: chatID, senderID: senderID)
-	}
-	
-	func sendTextMessage(_ text: String, chatID: String, senderID: String) async throws -> any MessageProtocol {
-		guard let chatID = UUID(uuidString: chatID), let senderID = UUID(uuidString: senderID) else {
-			throw ServiceAPIError(message: "This conversation is no longer valid.")
-		}
-		
-		let response: ServerMessage = try await request(
-			"chats/messages/\(chatID.uuidString)",
-			method: .post,
-			queryItems: [URLQueryItem(name: "user_id", value: senderID.uuidString)],
-			body: JSONEncoder().encode(CreateMessageRequest(type: "text", text: text))
-		)
-		return response.message
-	}
-	
-	func uploadDocuments(_ data: [Data]) async throws -> [String] {
-		// Connect to service
-		// For test only
-		return []
 	}
 
 	private func chatMessageUpdate(from frame: URLSessionWebSocketTask.Message) -> ChatMessageUpdate? {
@@ -292,11 +209,11 @@ extension MessagingService: ChatDetailsServiceProtocol {
 		guard let type = try? makeDecoder().decode(SocketType.self, from: data).type else { return nil }
 		switch type {
 		case "messages":
-			guard let response = try? makeDecoder().decode(SocketEnvelope<[ServerMessage]>.self, from: data) else { return nil }
-			return .messages(response.data.map(\.message))
+			guard let response = try? makeDecoder().decode(SocketEnvelope<[MessageDTO]>.self, from: data) else { return nil }
+			return .messages(response.data)
 		case "message":
-			guard let response = try? makeDecoder().decode(SocketEnvelope<ServerMessage>.self, from: data) else { return nil }
-			return .message(response.data.message)
+			guard let response = try? makeDecoder().decode(SocketEnvelope<MessageDTO>.self, from: data) else { return nil }
+			return .message(response.data)
 		case "error":
 			guard let response = try? makeDecoder().decode(SocketEnvelope<String>.self, from: data) else { return nil }
 			return .failure(response.data)
@@ -345,7 +262,7 @@ extension MessagingService {
 		}
 		guard (200..<300).contains(httpResponse.statusCode) else {
 			let reason = try? JSONDecoder().decode(ServerError.self, from: data).reason
-			throw ServiceAPIError(message: reason ?? "Server error (\(httpResponse.statusCode)).")
+			throw APIError(message: reason ?? "Server error (\(httpResponse.statusCode)).", statusCode: httpResponse.statusCode)
 		}
 		
 		do {
@@ -360,9 +277,8 @@ extension MessagingService {
 		case post = "POST"
 	}
 	
+	/// Accepts ISO-8601 dates with or without fractional seconds.
 	private func makeDecoder() -> JSONDecoder {
-		let decoder = JSONDecoder()
-		decoder.dateDecodingStrategy = .iso8601
-		return decoder
+		JSON.decoder
 	}
 }

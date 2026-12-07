@@ -11,6 +11,8 @@ import SwiftUI
 struct ChatDetailsView: View {
 	@State private var viewModel: ChatDetailsViewModel
 	@State private var openDocSelector = false
+	@State private var showSafetyNumber = false
+	@State private var sendCount = 0
 	private let currentUser: User
 	private let chat: any ChatProtocol
 	@FocusState private var textfieldFocused
@@ -27,64 +29,34 @@ struct ChatDetailsView: View {
 			case .loading:
 				ProgressView("Loading messages")
 			case .loaded:
-				ChatMessagesView(currentUser: currentUser, messages: viewModel.messages)
-			case .error:
-				VStack {
-					Text("Failed to fetch messages. Please try again later.")
-					Button("Reload") { }
+				if viewModel.messages.isEmpty {
+					emptyConversation
+				} else {
+					ChatMessagesView(
+						currentUser: currentUser,
+						messages: viewModel.messages,
+						onRetry: viewModel.retry(messageID:),
+						onDiscard: viewModel.discard(messageID:)
+					)
+				}
+			case .error(let message):
+				ContentUnavailableView {
+					Label("Couldn't load messages", systemImage: "wifi.exclamationmark")
+				} description: {
+					Text(message)
+				} actions: {
+					Button("Try again") { viewModel.reload() }
+						.buttonStyle(.borderedProminent)
 				}
 			}
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity)
-		.safeAreaInset(edge: .bottom) {
-			VStack {
-				HStack(alignment: .bottom) {
-					Button("", systemImage: "plus") {
-						withAnimation {
-							openDocSelector.toggle()
-						}
-					}
-					.buttonStyle(.plain)
-					.foregroundStyle(.secondary)
-					.labelStyle(.iconOnly)
-					.font(.title3.weight(.semibold))
-					.padding(8)
-					.roundedBorder(for: .circle, lineWidth: .zero)
-					VStack {
-						if viewModel.selectedImages.isEmpty == false {
-							selectedImagesView()
-							Divider()
-						}
-						HStack(alignment: .bottom) {
-							TextField("Enter a message", text: $viewModel.textFieldText)
-								.focused($textfieldFocused)
-								.font(.body)
-								.lineLimit(1...6)
-								.fixedSize(horizontal: false, vertical: true)
-							Button("Send", systemImage: "paperplane.fill") {
-								viewModel.sendMessage()
-							}
-							.labelStyle(.iconOnly)
-						}
-					}
-					.padding(.vertical, 12)
-					.padding(.horizontal, 8)
-					.overlay {
-						RoundedRectangle(cornerRadius: 12)
-							.stroke(Color.gray, lineWidth: 1)
-					}
-					.background()
-					.clipShape(.rect(cornerRadius: 12))
-				}
-				.background()
-				if openDocSelector {
-					documentSelectors()
-				}
-			}
-			.padding(.vertical, 8)
-			.background()
+		.safeAreaInset(edge: .top, spacing: 0) {
+			statusBanners
 		}
-		.padding()
+		.safeAreaInset(edge: .bottom) {
+			composer
+		}
 		.onChange(of: textfieldFocused) { oldValue, newValue in
 			guard oldValue != newValue, newValue == true else { return }
 			withAnimation {
@@ -92,13 +64,196 @@ struct ChatDetailsView: View {
 			}
 		}
 		.task(id: viewModel.selectedImages) {
+			guard !viewModel.selectedImages.isEmpty else {
+				viewModel.selectedImagesState = .empty
+				return
+			}
+			viewModel.selectedImagesState = .loading
 			let converted = await viewModel.selectedImagesConversion()
 			viewModel.selectedImagesState = .loaded(converted)
 		}
-		.navigationTitle(chat.otherUser(not: currentUser)?.username ?? "")
+		.task(id: viewModel.connectionID) {
+			await viewModel.listen()
+		}
+		.toolbar {
+			ToolbarItem(placement: .principal) {
+				Button {
+					showSafetyNumber = true
+				} label: {
+					titleView
+				}
+				.buttonStyle(.plain)
+				.accessibilityHint("Shows the safety number for this chat")
+			}
+			ToolbarItem(placement: .topBarTrailing) {
+				Button {
+					showSafetyNumber = true
+				} label: {
+					Image(systemName: trustSymbol)
+						.foregroundStyle(trustColor)
+				}
+				.accessibilityLabel("Encryption details")
+			}
+		}
 		.navigationBarTitleDisplayMode(.inline)
-    }
-	
+		.sheet(isPresented: $showSafetyNumber) {
+			if let other = viewModel.otherUser {
+				SafetyNumberView(
+					me: currentUser,
+					other: other,
+					trustStatus: viewModel.trustStatus,
+					isVerified: viewModel.isVerified,
+					onSetVerified: viewModel.setVerified,
+					onAcceptNewKeys: {
+						viewModel.acceptNewKeys()
+						showSafetyNumber = false
+					}
+				)
+			}
+		}
+	}
+
+	// MARK: - Header
+
+	private var titleView: some View {
+		HStack(spacing: 8) {
+			AvatarView(name: viewModel.otherUser?.username ?? "?", size: 30)
+			VStack(alignment: .leading, spacing: 0) {
+				Text(viewModel.otherUser?.username ?? "Chat")
+					.font(.headline)
+				Text(viewModel.isConnected ? "End-to-end encrypted" : "Connecting…")
+					.font(.caption2)
+					.foregroundStyle(.secondary)
+					.contentTransition(.opacity)
+			}
+		}
+		.animation(.default, value: viewModel.isConnected)
+	}
+
+	private var trustSymbol: String {
+		switch viewModel.trustStatus {
+		case .changed: "exclamationmark.shield.fill"
+		case _ where viewModel.isVerified: "checkmark.shield.fill"
+		default: "lock.shield"
+		}
+	}
+
+	private var trustColor: Color {
+		switch viewModel.trustStatus {
+		case .changed: .orange
+		case _ where viewModel.isVerified: .green
+		default: .secondary
+		}
+	}
+
+	@ViewBuilder
+	private var statusBanners: some View {
+		VStack(spacing: 0) {
+			if viewModel.trustStatus == .changed, let other = viewModel.otherUser {
+				Button {
+					showSafetyNumber = true
+				} label: {
+					Label("\(other.username)'s keys changed. Tap to verify before chatting.", systemImage: "exclamationmark.triangle.fill")
+						.font(.footnote.weight(.medium))
+						.frame(maxWidth: .infinity)
+						.padding(10)
+						.background(Color.orange.opacity(0.15))
+				}
+				.buttonStyle(.plain)
+			}
+			if let banner = viewModel.banner {
+				HStack {
+					Text(banner)
+						.font(.footnote)
+					Spacer()
+					Button("Dismiss", systemImage: "xmark") {
+						withAnimation { viewModel.banner = nil }
+					}
+					.labelStyle(.iconOnly)
+					.font(.footnote.bold())
+				}
+				.padding(10)
+				.background(Color.red.opacity(0.12))
+				.transition(.move(edge: .top).combined(with: .opacity))
+			}
+		}
+		.animation(.default, value: viewModel.banner)
+	}
+
+	private var emptyConversation: some View {
+		ContentUnavailableView {
+			Label("Say hi to \(viewModel.otherUser?.username ?? "your friend")", systemImage: "hand.wave")
+		} description: {
+			Text("Messages in this chat are end-to-end encrypted. Only the two of you can read them.")
+		} actions: {
+			Button("View safety number", systemImage: "lock.shield") {
+				showSafetyNumber = true
+			}
+		}
+	}
+
+	// MARK: - Composer
+
+	private var composer: some View {
+		VStack(spacing: 8) {
+			HStack(alignment: .bottom, spacing: 8) {
+				Button("Attach", systemImage: "plus") {
+					withAnimation(.snappy) {
+						openDocSelector.toggle()
+					}
+				}
+				.labelStyle(.iconOnly)
+				.font(.title3.weight(.semibold))
+				.foregroundStyle(.secondary)
+				.rotationEffect(.degrees(openDocSelector ? 45 : 0))
+				.frame(width: 36, height: 36)
+				.background(Color.secondary.opacity(0.12), in: .circle)
+
+				VStack(alignment: .leading, spacing: 8) {
+					if viewModel.selectedImages.isEmpty == false {
+						selectedImagesView()
+						Divider()
+					}
+					TextField("Message", text: $viewModel.textFieldText, axis: .vertical)
+						.focused($textfieldFocused)
+						.lineLimit(1...6)
+				}
+				.padding(.vertical, 8)
+				.padding(.horizontal, 12)
+				.background(Color.secondary.opacity(0.08), in: .rect(cornerRadius: 18))
+				.overlay {
+					RoundedRectangle(cornerRadius: 18)
+						.stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+				}
+
+				Button("Send", systemImage: "arrow.up") {
+					send()
+				}
+				.labelStyle(.iconOnly)
+				.font(.body.weight(.bold))
+				.foregroundStyle(.white)
+				.frame(width: 36, height: 36)
+				.background(viewModel.canSend ? Color.accentColor : Color.secondary.opacity(0.4), in: .circle)
+				.disabled(!viewModel.canSend && viewModel.selectedImages.isEmpty)
+				.animation(.default, value: viewModel.canSend)
+				.sensoryFeedback(.impact(weight: .light), trigger: sendCount)
+			}
+			if openDocSelector {
+				documentSelectors()
+					.transition(.move(edge: .bottom).combined(with: .opacity))
+			}
+		}
+		.padding(.horizontal)
+		.padding(.vertical, 8)
+		.background(.bar)
+	}
+
+	private func send() {
+		if viewModel.canSend { sendCount += 1 }
+		viewModel.sendMessage()
+		textfieldFocused = true
+	}
+
 	@ViewBuilder
 	private func selectedImagesView() -> some View {
 		switch viewModel.selectedImagesState {
@@ -121,13 +276,9 @@ struct ChatDetailsView: View {
 								.scaledToFit()
 								.frame(height: 100)
 								.overlay(alignment: .topTrailing) {
-									Button("delete", systemImage: "xmark") {
-										var loadedImageData = [Data]()
-										if case let .loaded(data) = viewModel.selectedImagesState {
-											loadedImageData = data
-											loadedImageData.remove(at: index)
-											withAnimation {
-												viewModel.selectedImagesState = .loaded(loadedImageData)
+									Button("Remove", systemImage: "xmark") {
+										withAnimation {
+											if viewModel.selectedImages.indices.contains(index) {
 												viewModel.selectedImages.remove(at: index)
 											}
 										}
@@ -153,212 +304,231 @@ struct ChatDetailsView: View {
 	
 	@ViewBuilder
 	private func documentSelectors() -> some View {
-		HStack(spacing: 12) {
-			selectDocumentButton(icon: "camera", text: "Camera") {
-				
-			}
+		HStack(spacing: 16) {
 			PhotosPicker(
 				selection: $viewModel.selectedImages,
 				maxSelectionCount: 4,
 				matching: .images
 			) {
 				VStack {
-					Image(systemName: "photo")
+					Image(systemName: "photo.on.rectangle")
 						.padding()
-						.background(Color.gray.opacity(0.2))
-						.clipShape(.circle)
+						.background(Color.secondary.opacity(0.15), in: .circle)
 					Text("Photos")
+						.font(.caption)
 				}
-				.background()
 			}
 			.buttonStyle(.plain)
-			selectDocumentButton(icon: "doc", text: "Document") {
-				
-			}
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
 	}
-	
-	@ViewBuilder
-	private func selectDocumentButton(icon: String, text: String, _ action: @escaping () -> Void) -> some View {
-		Button {
-			action()
-		} label: {
-			VStack {
-				Image(systemName: icon)
-					.padding()
-					.background(Color.gray.opacity(0.2))
-					.clipShape(.circle)
-				Text(text)
-			}
-		}
-		.buttonStyle(.plain)
-	}
 }
+
+// MARK: - Messages
 
 struct ChatMessagesView: View {
 	let currentUser: User
-	let messages: [any MessageProtocol]
-	
-	init(currentUser: User, messages: [any MessageProtocol]) {
-		self.currentUser = currentUser
-		self.messages = messages
-	}
-	
+	let messages: [Message]
+	var onRetry: (String) -> Void = { _ in }
+	var onDiscard: (String) -> Void = { _ in }
+
 	var body: some View {
 		ScrollViewReader { proxy in
 			ScrollView {
-				LazyVStack {
-					ForEach(messages, id: \.id) { message in
-						HStack {
-							// If the message is mine, push it to the right
-							if isMessageMine(message) {
-								Spacer()
-							}
-							MessageRow(currentUser: currentUser, message: message)
-							// If message is not mine, then send it to the far left
-							if isMessageMine(message) == false {
-								Spacer()
-							}
+				LazyVStack(spacing: 2) {
+					ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
+						let previous = index > 0 ? messages[index - 1] : nil
+						let next = index + 1 < messages.count ? messages[index + 1] : nil
+						if startsNewDay(message, after: previous) {
+							Text(message.date.formatted(.dateTime.weekday(.wide).day().month()))
+								.font(.caption.weight(.medium))
+								.foregroundStyle(.secondary)
+								.padding(.vertical, 12)
 						}
+						let isMine = message.sender.id == currentUser.id
+						HStack {
+							if isMine { Spacer(minLength: 48) }
+							MessageRow(
+								currentUser: currentUser,
+								message: message,
+								showsTimestamp: isLastInGroup(message, next: next),
+								onRetry: { onRetry(message.id) },
+								onDiscard: { onDiscard(message.id) }
+							)
+							if !isMine { Spacer(minLength: 48) }
+						}
+						.padding(.top, isFirstInGroup(message, previous: previous) ? 8 : 0)
 						.id(message.id)
+						.transition(.asymmetric(
+							insertion: .move(edge: .bottom).combined(with: .opacity),
+							removal: .opacity
+						))
 					}
 				}
+				.padding(.horizontal)
+				.animation(.snappy, value: messages.map(\.id))
 			}
-			.onAppear {
-				scrollToBottom(proxy)
-			}
-			.onChange(of: messages.count) { _, _ in
+			.scrollDismissesKeyboard(.interactively)
+			.defaultScrollAnchor(.bottom)
+			.onChange(of: messages.last?.id) { _, _ in
 				scrollToBottom(proxy)
 			}
 		}
 	}
-	
-	private func isMessageMine(_ message: any MessageProtocol) -> Bool {
-		currentUser.id == message.sender.id
+
+	/// Messages from the same sender within two minutes are grouped visually.
+	private func sameGroup(_ a: Message, _ b: Message) -> Bool {
+		a.sender.id == b.sender.id && abs(a.date.timeIntervalSince(b.date)) < 120
 	}
-	
+
+	private func isFirstInGroup(_ message: Message, previous: Message?) -> Bool {
+		guard let previous else { return true }
+		return !sameGroup(previous, message)
+	}
+
+	private func isLastInGroup(_ message: Message, next: Message?) -> Bool {
+		guard let next else { return true }
+		return !sameGroup(message, next) || message.status != .sent
+	}
+
+	private func startsNewDay(_ message: Message, after previous: Message?) -> Bool {
+		guard let previous else { return true }
+		return !Calendar.current.isDate(previous.date, inSameDayAs: message.date)
+	}
+
 	private func scrollToBottom(_ proxy: ScrollViewProxy) {
+		guard let last = messages.last else { return }
 		withAnimation {
-			if let last = messages.last {
-				proxy.scrollTo(last.id, anchor: .bottom)
-			}
+			proxy.scrollTo(last.id, anchor: .bottom)
 		}
 	}
 }
 
 struct MessageRow: View {
-	private let currentUser: User
-	private let message: any MessageProtocol
-	
-	init(currentUser: User, message: any MessageProtocol) {
-		self.currentUser = currentUser
-		self.message = message
-	}
-	var isMessageMine: Bool {
+	let currentUser: User
+	let message: Message
+	var showsTimestamp = true
+	var onRetry: () -> Void = { }
+	var onDiscard: () -> Void = { }
+
+	private var isMessageMine: Bool {
 		currentUser.id == message.sender.id
 	}
 	
 	var body: some View {
-		HStack {
-			VStack(alignment: .trailing, spacing: 4) {
-				switch message.content {
-				case .text(let text):
-					Text(text)
-						.padding()
-						.foregroundStyle(isMessageMine ? .white : .primary)
-						.roundedBorder(16, fill: isMessageMine ? .blue : Color.secondary.opacity(0.3), lineWidth: .zero)
-						.background(Color.gray.opacity(0.2))
-						.clipShape(.rect(cornerRadius: 16))
-				case .docs(let images):
-					imageView(images)
-				}
-				HStack {
-					Text(message.date.chatFormatted())
-						.font(.caption)
-					Group {
-						switch message.status {
-						case .sending:
-							Image(systemName: "arrow.2.circlepath.circle")
-								.foregroundStyle(.gray)
-						case .failed:
-							Image(systemName: "exclamationmark.circle")
-								.foregroundStyle(.red)
-						case .sent:
-							Image(systemName: "checkmark.circle")
-								.foregroundStyle(.green)
-						}
-					}
-					.font(.footnote)
-				}
-			}
-			// Resend message indicator
+		HStack(alignment: .center, spacing: 6) {
 			if message.status == .failed {
-				Button {} label: {
-					VStack {
-						Image(systemName: "arrow.2.circlepath.circle")
-						Text("Retry")
-					}
-					.font(.caption)
+				Button("Retry", systemImage: "arrow.clockwise.circle.fill", action: onRetry)
+					.labelStyle(.iconOnly)
+					.font(.title3)
+					.foregroundStyle(.red)
+			}
+			VStack(alignment: isMessageMine ? .trailing : .leading, spacing: 3) {
+				bubble
+					.opacity(message.status == .sending ? 0.7 : 1)
+					.contextMenu { contextMenu }
+				if showsTimestamp {
+					footer
 				}
-				.buttonStyle(.plain)
 			}
 		}
 	}
-	
+
+	@ViewBuilder
+	private var bubble: some View {
+		switch message.content {
+		case .text(let text):
+			Text(text)
+				.padding(.horizontal, 14)
+				.padding(.vertical, 9)
+				.foregroundStyle(isMessageMine ? .white : .primary)
+				.background(
+					isMessageMine ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(Color.secondary.opacity(0.15)),
+					in: .rect(cornerRadius: 18)
+				)
+		case .docs(let images):
+			imageView(images)
+		case .undecryptable(let reason):
+			Label {
+				VStack(alignment: .leading, spacing: 2) {
+					Text("Can't decrypt this message")
+						.font(.subheadline.weight(.medium))
+					Text(reason)
+						.font(.caption)
+						.foregroundStyle(.secondary)
+				}
+			} icon: {
+				Image(systemName: "lock.trianglebadge.exclamationmark")
+					.foregroundStyle(.orange)
+			}
+			.padding(.horizontal, 14)
+			.padding(.vertical, 9)
+			.background(Color.orange.opacity(0.1), in: .rect(cornerRadius: 18))
+			.overlay {
+				RoundedRectangle(cornerRadius: 18)
+					.strokeBorder(Color.orange.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4]))
+			}
+		}
+	}
+
+	private var footer: some View {
+		HStack(spacing: 4) {
+			Text(message.date, format: .dateTime.hour().minute())
+			if isMessageMine {
+				switch message.status {
+				case .sending:
+					Image(systemName: "clock")
+				case .failed:
+					Text("Not sent")
+						.foregroundStyle(.red)
+				case .sent:
+					Image(systemName: message.isRead ? "checkmark.circle.fill" : "checkmark")
+				}
+			}
+		}
+		.font(.caption2)
+		.foregroundStyle(.secondary)
+		.padding(.horizontal, 4)
+	}
+
+	@ViewBuilder
+	private var contextMenu: some View {
+		if case .text(let text) = message.content {
+			Button("Copy", systemImage: "doc.on.doc") {
+				UIPasteboard.general.string = text
+			}
+		}
+		if message.status == .failed {
+			Button("Retry", systemImage: "arrow.clockwise", action: onRetry)
+			Button("Delete", systemImage: "trash", role: .destructive, action: onDiscard)
+		}
+	}
+
 	@ViewBuilder
 	func imageView(_ urls: [String]) -> some View {
-		if urls.isEmpty {
-			EmptyView()
-		} else if urls.count == 1, let stringUrl = urls.first {
-			// Single Image
-			RoundedRectangle(cornerRadius: 12)
-				.fill(Color.gray.opacity(0.3))
-				.frame(width: 100, height: 100)
-				.overlay(
-					AsyncImage(url: URL(string: stringUrl)) { phase in
-						switch phase {
-						case .success(let image):
-							image.resizable()
-								.scaledToFit()
-								.frame(height: 100)
-						default:
-							Image(systemName: "photo")
-								.font(.system(size: 20))
-								.foregroundColor(.gray)
-						}
-					}
-				)
-		} else {
-			// Multiple images
-			LazyVGrid(
-				columns: [GridItem(.flexible(), spacing: 2), GridItem(.flexible(), spacing: 2)],
-				spacing: 2
-			) {
-				ForEach(urls, id: \.self) { url in
-					RoundedRectangle(cornerRadius: 8)
-						.fill(Color.gray.opacity(0.3))
-						.frame(height: 100)
-						.overlay(
-							AsyncImage(url: URL(string: url)) { phase in
-								switch phase {
-								case .success(let image):
-									image.resizable()
-										.scaledToFit()
-										.frame(height: 100)
-								default:
-									Image(systemName: "photo")
-										.font(.system(size: 20))
-										.foregroundColor(.gray)
-								}
+		let columns = urls.count == 1 ? [GridItem(.fixed(200))] : [GridItem(.fixed(99), spacing: 2), GridItem(.fixed(99), spacing: 2)]
+		LazyVGrid(columns: columns, spacing: 2) {
+			ForEach(urls, id: \.self) { url in
+				AsyncImage(url: URL(string: url)) { phase in
+					switch phase {
+					case .success(let image):
+						image.resizable().scaledToFill()
+					default:
+						Color.secondary.opacity(0.2)
+							.overlay {
+								Image(systemName: "photo")
+									.foregroundStyle(.secondary)
 							}
-						)
+					}
 				}
+				.frame(height: urls.count == 1 ? 200 : 99)
+				.clipped()
 			}
-			.frame(width: 200)
 		}
+		.clipShape(.rect(cornerRadius: 16))
 	}
 }
+
 #if DEBUG
 #Preview("Message Row") {
 	MessageRow(
@@ -368,10 +538,12 @@ struct MessageRow: View {
 }
 
 #Preview("Chat") {
-	ChatDetailsView(
-		currentUser: .user1,
-		chat: Chat.mocks.first!,
-		identity: .generate()
-	)
+	NavigationStack {
+		ChatDetailsView(
+			currentUser: .user1,
+			chat: Chat.mocks.first!,
+			identity: .generate()
+		)
+	}
 }
 #endif

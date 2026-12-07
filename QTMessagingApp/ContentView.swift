@@ -26,9 +26,16 @@ struct ContentView: View {
 				}
 			}
 		}
+		.animation(.default, value: initialState.user)
+		.task(id: initialState.user?.id) {
+			// Signs out if the server no longer knows this account (e.g. its database was reset).
+			await initialState.validate()
+		}
     }
 }
 
 #Preview {
     ContentView()
+		.environment(InitialAppState())
+		.environment(Coordinator())
 }

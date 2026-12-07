@@ -255,14 +255,14 @@ enum CryptoService {
 	/// Never throws: failures become an `.undecryptable` placeholder so the UI can show them.
 	static func open(
 		_ dto: MessageDTO,
-		in chat: ChatDTO,
+		participants: [User],
 		me: User,
 		identity: Identity
 	) -> ChatMessage {
 		let content: ChatMessage.Content
 		do {
 			let senderIsMe = dto.sender.id == me.id
-			let known = chat.participants.first { $0.id == dto.sender.id } ?? dto.sender
+			let known = participants.first { $0.id == dto.sender.id } ?? dto.sender
 			
 			if !senderIsMe, TrustStore.status(of: known) == .changed {
 				throw CryptoError.senderKeysChanged(known.username)

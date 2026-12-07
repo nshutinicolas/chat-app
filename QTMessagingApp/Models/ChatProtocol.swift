@@ -11,7 +11,8 @@ protocol ChatProtocol: Codable, Hashable {
 	var id: String { get }
 	// Making it optional for the initial message only
 	var latestMessage: (any MessageProtocol)? { get }
-	var participants: [User] {get }
+	var participants: [User] { get }
+	var unreadCount: Int { get }
 }
 
 extension ChatProtocol {
@@ -24,11 +25,13 @@ struct Chat: ChatProtocol {
 	var id: String
 	var latestMessage: (any MessageProtocol)?
 	var participants: [User]
+	var unreadCount: Int
 	
-	init(id: String, latestMessage: (any MessageProtocol)?, participants: [User]) {
+	init(id: String, latestMessage: (any MessageProtocol)?, participants: [User], unreadCount: Int = 0) {
 		self.id = id
 		self.latestMessage = latestMessage
 		self.participants = participants
+		self.unreadCount = unreadCount
 	}
 	
 	init(from decoder: any Decoder) throws {
@@ -37,6 +40,7 @@ struct Chat: ChatProtocol {
 		// When decoding for latest message, it should exist.
 		self.latestMessage = try container.decode(Message.self, forKey: .latestMessage)
 		self.participants = try container.decode([User].self, forKey: .participants)
+		self.unreadCount = 0
 	}
 	
 	func encode(to encoder: any Encoder) throws {
@@ -51,8 +55,12 @@ struct Chat: ChatProtocol {
 		hasher.combine(id)
 	}
 	
+	/// Includes the preview and unread count so SwiftUI redraws rows when they change.
 	static func == (lhs: Chat, rhs: Chat) -> Bool {
-		lhs.id == rhs.id
+		lhs.id == rhs.id &&
+		lhs.unreadCount == rhs.unreadCount &&
+		lhs.participants == rhs.participants &&
+		(lhs.latestMessage as? Message) == (rhs.latestMessage as? Message)
 	}
 }
 
@@ -63,7 +71,8 @@ extension Chat {
 		Chat(
 			id: UUID().uuidString,
 			latestMessage: Message.mocks.first!,
-			participants: [.user1, .user2]
+			participants: [.user1, .user2],
+			unreadCount: 2
 		),
 		Chat(
 			id: UUID().uuidString,

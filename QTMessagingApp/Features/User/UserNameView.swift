@@ -17,8 +17,16 @@ struct UserNameView: View {
     var body: some View {
 		@Bindable var viewModel = viewModel
 		VStack(spacing: 12) {
+			Image(systemName: "lock.shield.fill")
+				.font(.system(size: 56))
+				.foregroundStyle(Color.accentColor.gradient)
+				.padding(.top)
 			Text("Welcome to Chat")
-				.font(.largeTitle)
+				.font(.largeTitle.bold())
+			Text("Private by design: your keys are created on this phone and never leave it.")
+				.font(.subheadline)
+				.foregroundStyle(.secondary)
+				.multilineTextAlignment(.center)
 				.padding(.bottom)
 			VStack(alignment: .leading) {
 				Text("To get started, let us know who you are")
@@ -27,6 +35,10 @@ struct UserNameView: View {
 			.frame(maxWidth: .infinity, alignment: .leading)
 			.fixedSize(horizontal: false, vertical: true)
 			TextField("Enter your name", text: $viewModel.username)
+				.textContentType(.username)
+				.textInputAutocapitalization(.never)
+				.autocorrectionDisabled()
+				.submitLabel(.go)
 				.font(.body)
 				.padding(.vertical, 12)
 				.padding(.horizontal, 8)
@@ -61,7 +73,7 @@ struct UserNameView: View {
 			Button("Confirm") {
 				Task {
 					guard viewModel.infoValid() else { return }
-					try await initialAppState.signUp(username: viewModel.username)
+					await viewModel.signUp(using: initialAppState)
 				}
 			}
 			.buttonStyle(.plain)
@@ -89,7 +101,7 @@ extension UserNameView {
 	final class ViewModel {
 		private let service = MessagingService.shared
 		var username = ""
-		var serverURLString = AppConfig.defaultServerURL
+		var serverURLString = UserDefaults.standard.string(forKey: AppConfig.serverURLKey) ?? AppConfig.defaultServerURL
 		private(set) var isCreatingUser = false
 		var errorMessage: String?
 		
@@ -112,6 +124,15 @@ extension UserNameView {
 			isCreatingUser = true
 			errorMessage = nil
 			return true
+		}
+		
+		func signUp(using appState: InitialAppState) async {
+			defer { isCreatingUser = false }
+			do {
+				try await appState.signUp(username: username.trimmingCharacters(in: .whitespacesAndNewlines))
+			} catch {
+				errorMessage = error.localizedDescription
+			}
 		}
 	}
 }

@@ -20,19 +20,15 @@ protocol MessageProtocol: Codable, Hashable, Equatable {
 enum MessageContent: Codable, Hashable {
 	case text(String)
 	case docs([String])
+	/// The message could not be decrypted or its signature failed verification.
+	case undecryptable(String)
 	
-	var dbValues: [String: AnyHashable] {
+	/// One-line summary used in the chat list.
+	var preview: String {
 		switch self {
-		case .text(let string):
-			return [
-				"content": string,
-				"type": "TEXT"
-			]
-		case .docs(let docs):
-			return [
-				"content": docs,
-				"type": "DOCS"
-			]
+		case .text(let text): text
+		case .docs(let docs): docs.count == 1 ? "📷 Photo" : "📷 \(docs.count) photos"
+		case .undecryptable: "🔒 Can't decrypt this message"
 		}
 	}
 }
@@ -99,8 +95,14 @@ struct Message: MessageProtocol {
 		hasher.combine(id)
 	}
 	
+	/// Compares everything the UI renders: SwiftUI uses this to decide whether a row
+	/// needs redrawing, so comparing only `id` would hide status/read changes.
 	static func == (lhs: Message, rhs: Message) -> Bool {
-		lhs.id == rhs.id
+		lhs.id == rhs.id &&
+		lhs.content == rhs.content &&
+		lhs.status == rhs.status &&
+		lhs.isRead == rhs.isRead &&
+		lhs.date == rhs.date
 	}
 }
 

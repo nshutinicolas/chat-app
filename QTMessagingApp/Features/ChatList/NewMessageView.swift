@@ -12,7 +12,7 @@ struct NewMessageView: View {
 	@State private var viewModel = ViewModel()
 
 	let currentUser: User
-	let onCreated: (Chat) -> Void
+	let onCreated: (ChatDTO) -> Void
 
 	var body: some View {
 		@Bindable var viewModel = viewModel
@@ -22,6 +22,16 @@ struct NewMessageView: View {
 					Text(currentUser.id.uuidString)
 						.font(.footnote.monospaced())
 						.textSelection(.enabled)
+					HStack {
+						Button("Copy", systemImage: "doc.on.doc") {
+							UIPasteboard.general.string = currentUser.id.uuidString
+						}
+						Spacer()
+						ShareLink(item: currentUser.id.uuidString) {
+							Label("Share", systemImage: "square.and.arrow.up")
+						}
+					}
+					.buttonStyle(.borderless)
 				} header: {
 					Text("Your user ID")
 				} footer: {
@@ -29,10 +39,19 @@ struct NewMessageView: View {
 				}
 
 				Section {
-					TextField("Recipient user ID", text: $viewModel.recipientID)
-						.font(.footnote.monospaced())
-						.textInputAutocapitalization(.never)
-						.autocorrectionDisabled()
+					HStack {
+						TextField("Recipient user ID", text: $viewModel.recipientID)
+							.font(.footnote.monospaced())
+							.textInputAutocapitalization(.never)
+							.autocorrectionDisabled()
+						PasteButton(payloadType: String.self) { strings in
+							if let first = strings.first {
+								viewModel.recipientID = first.trimmingCharacters(in: .whitespacesAndNewlines)
+							}
+						}
+						.labelStyle(.iconOnly)
+						.buttonBorderShape(.capsule)
+					}
 				} header: {
 					Text("Send a message to")
 				} footer: {
@@ -50,7 +69,7 @@ struct NewMessageView: View {
 					Button("Cancel") { dismiss() }
 				}
 				ToolbarItem(placement: .confirmationAction) {
-					Button("Create") {
+					Button(viewModel.isCreating ? "Creating…" : "Create") {
 						Task {
 							if let chat = await viewModel.createChat(for: currentUser.id.uuidString) {
 								dismiss()
@@ -78,7 +97,7 @@ extension NewMessageView {
 			UUID(uuidString: recipientID.trimmingCharacters(in: .whitespacesAndNewlines)) != nil && !isCreating
 		}
 
-		func createChat(for creatorID: String) async -> Chat? {
+		func createChat(for creatorID: String) async -> ChatDTO? {
 			isCreating = true
 			errorMessage = nil
 			defer { isCreating = false }
